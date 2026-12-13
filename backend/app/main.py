@@ -2,10 +2,12 @@ from fastapi import Depends, FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.auth import router as auth_router
 from app.core.db import get_db
 
 
 app = FastAPI(title="OpsPilot")
+app.include_router(auth_router)
 
 
 @app.get("/health")
