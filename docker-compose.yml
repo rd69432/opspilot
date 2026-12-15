@@ -1,4 +1,5 @@
 services:
+  # pgvector enables storing 1536-dimensional embeddings beside relational data.
   postgres:
     image: pgvector/pgvector:pg16
     environment:
@@ -16,5 +17,18 @@ services:
     ports:
       - "6379:6379"
 
+  n8n:
+    image: n8nio/n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      GENERIC_TIMEZONE: Asia/Kolkata
+      TZ: Asia/Kolkata
+      N8N_SECURE_COOKIE: "false"
+    volumes:
+      - n8n_data:/home/node/.n8n
+
 volumes:
   postgres_data:
+  n8n_data:

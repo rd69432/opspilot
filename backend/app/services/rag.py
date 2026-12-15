@@ -16,6 +16,7 @@ CHUNK_SIZE = 500
 CHUNK_OVERLAP = 100
 EMBEDDING_MODEL = "gemini-embedding-2"
 
+# One reusable async client preserves connection pooling across ingestion/search requests.
 gemini_client = AsyncOpenAI(
     api_key=settings.GEMINI_API_KEY,
     base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -39,6 +40,8 @@ def extract_text(filename: str, data: bytes) -> str:
 
 
 def split_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
+    # The overlap repeats boundary text in adjacent chunks, reducing context loss
+    # when an important sentence or procedure is split across a chunk boundary.
     if chunk_size <= 0:
         raise ValueError("chunk_size must be greater than zero")
     if overlap < 0 or overlap >= chunk_size:
@@ -62,6 +65,8 @@ async def generate_embeddings(texts: Iterable[str]) -> list[list[float]]:
     if not input_texts:
         return []
 
+    # Gemini returns embedding data in the requested 1536-dimensional vector space,
+    # which must match the RunbookChunk.embedding column and pgvector schema.
     response = await gemini_client.embeddings.create(
         model=EMBEDDING_MODEL,
         input=input_texts,
@@ -77,6 +82,8 @@ async def search_runbooks(
     top_k: int = 5,
 ) -> list[dict]:
     query_embedding = (await generate_embeddings([query]))[0]
+    # <=> is pgvector's cosine-distance operator. Lower distance means greater
+    # similarity, so sorting ascending returns the closest chunks.
     distance = RunbookChunk.embedding.cosine_distance(query_embedding).label("distance")
 
     statement = (
@@ -86,6 +93,8 @@ async def search_runbooks(
             distance,
         )
         .join(Runbook, RunbookChunk.runbook_id == Runbook.id)
+        # Tenant isolation belongs in SQL, so another user's chunks cannot enter
+        # the candidate set even if application-layer logic changes later.
         .where(RunbookChunk.user_id == user_id)
         .order_by(distance)
         .limit(top_k)

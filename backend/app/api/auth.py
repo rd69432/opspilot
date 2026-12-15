@@ -41,7 +41,9 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED
+)
 async def register(
     data: RegisterRequest,
     db: AsyncSession = Depends(get_db),
@@ -77,6 +79,7 @@ async def login(
     form: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
+    # A single generic login error avoids revealing whether an email is registered.
     result = await db.execute(
         text(
             """
@@ -104,6 +107,8 @@ async def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> UserResponse:
+    # This dependency is the authentication boundary for protected runbook and
+    # ticket routes. It verifies the signature/expiry and confirms the user exists.
     credentials_error = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",

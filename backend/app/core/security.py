@@ -11,6 +11,7 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
 def hash_password(password: str) -> str:
+    # bcrypt stores a generated salt with the hash; never store the raw password.
     return pwd_context.hash(password)
 
 
@@ -19,6 +20,8 @@ def verify_password(password: str, hashed_password: str) -> bool:
 
 
 def create_access_token(subject: str) -> str:
+    # The subject is the user's UUID. The token is stateless; user existence is
+    # still checked again by get_current_user for every protected request.
     expires = datetime.now(timezone.utc) + timedelta(
         minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )

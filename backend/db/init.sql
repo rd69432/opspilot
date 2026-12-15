@@ -1,3 +1,5 @@
+-- Core schema for Milestone 1. Tables and indexes are idempotent so Docker
+-- initialization can safely use CREATE ... IF NOT EXISTS.
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 

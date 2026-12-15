@@ -47,6 +47,8 @@ async def upload_runbook(
     if not data:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
 
+    # Keep extraction, parsing, and text conversion separate from database writes
+    # so invalid files or extraction failures do not create partial runbooks.
     try:
         text = extract_text(file.filename or "", data)
     except ValueError as exc:
@@ -55,6 +57,8 @@ async def upload_runbook(
     chunks = split_text(text)
     embeddings = await generate_embeddings(chunks)
 
+    # Flush only assigns IDs and prepares the transaction; the later commit
+    # persists the runbook and every chunk as one database transaction.
     runbook = Runbook(
         user_id=current_user.id,
         title=title,
