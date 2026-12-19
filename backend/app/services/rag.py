@@ -72,7 +72,16 @@ async def generate_embeddings(texts: Iterable[str]) -> list[list[float]]:
         input=input_texts,
         dimensions=1536,
     )
-    return [item.embedding for item in sorted(response.data, key=lambda item: item.index)]
+    indexed_data = list(enumerate(response.data))
+    ordered_data = sorted(
+        indexed_data,
+        key=lambda indexed_item: (
+            indexed_item[1].index
+            if isinstance(indexed_item[1].index, int)
+            else indexed_item[0]
+        ),
+    )
+    return [item.embedding for _, item in ordered_data]
 
 
 async def search_runbooks(
@@ -96,6 +105,7 @@ async def search_runbooks(
         # Tenant isolation belongs in SQL, so another user's chunks cannot enter
         # the candidate set even if application-layer logic changes later.
         .where(RunbookChunk.user_id == user_id)
+        .where(Runbook.user_id == user_id)
         .order_by(distance)
         .limit(top_k)
     )

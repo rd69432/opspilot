@@ -17,13 +17,22 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     GEMINI_API_KEY: str
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     N8N_WEBHOOK_URL: str = ""
+    LLM_PROVIDER: str = "gemini"
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_DIR / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @property
+    def llm_provider(self) -> str:
+        provider = self.LLM_PROVIDER.lower().strip()
+        if provider not in {"gemini", "fixture", "auto"}:
+            raise ValueError("LLM_PROVIDER must be gemini, fixture, or auto")
+        return provider
 
     @property
     def LANGGRAPH_DB_URL(self) -> str:

@@ -147,6 +147,8 @@ async def triage_ticket(
                 stream_mode="updates",
             ):
                 for node_name, node_output in event.items():
+                    if node_name == "__interrupt__":
+                        node_name = "human_review"
                     yield {
                         "event": "node_progress",
                         "data": json.dumps(

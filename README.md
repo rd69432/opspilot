@@ -158,9 +158,23 @@ Open `http://127.0.0.1:8000/docs`.
 - Async SQLAlchemy and `asyncpg` keep database I/O non-blocking within FastAPI's async event loop.
 - Pydantic settings load and validate database, JWT, and Gemini configuration from environment variables and `.env`.
 
+## Learning Resources
+
+- [Git Learning Guide](GIT_LEARNING_GUIDE.md)
+
 ## Roadmap
 
 - [x] Milestone 1: Authentication, tickets, runbook ingestion, and pgvector retrieval
-- [ ] Milestone 2: LangGraph incident triage agent and n8n workflow automation
-- [ ] Milestone 3: Next.js frontend
+- [x] Milestone 2: LangGraph incident triage agent and n8n workflow automation
+- [x] Milestone 3: Next.js + Tailwind dashboard
 - [ ] Milestone 4: Production-oriented Docker and Redis scaling
+
+## Milestone 3 Verification
+
+- `frontend/` provides an authenticated Next.js dashboard for ticket and runbook workspaces.
+- Dashboard/API integration uses bearer-authenticated `fetch` calls and a `ReadableStream` SSE client for ticket triage.
+- The Live Triage & HITL drawer displays node progress and supports edited approval or rejection.
+- Real triage verification used `gemini-3.5-flash-lite`. `LLM_PROVIDER=auto|fixture` provides optional local fallback behavior; `gemini` remains the default.
+- RAG verification retrieved Redis eviction runbook chunks and grounded the generated resolution in that runbook.
+- Ticket A verification: edit + approve persisted `resolved` and delivered n8n webhook HTTP 200.
+- Ticket B verification: reject persisted `rejected` and did not invoke the approval webhook.
