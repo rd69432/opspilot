@@ -1,47 +1,63 @@
 # OpsPilot
 
-## Project Overview
+OpsPilot is an AI-assisted incident triage console for engineering teams. It combines a FastAPI backend, a Next.js dashboard, PostgreSQL with pgvector, LangGraph workflow checkpointing, and optional n8n notifications.
 
-OpsPilot is a multi-tenant AI Incident and Support Triage Platform that helps engineering teams organize operational tickets and search uploaded technical runbooks. It provides authenticated ticket management and retrieval-augmented runbook search so responders can find relevant incident procedures quickly.
+The current application supports:
 
-The platform uses pgvector for semantic search over runbook chunks and Gemini embeddings to match natural-language questions with relevant documentation. Data access is scoped to the authenticated user's `user_id`.
+- Account registration and login with JWT bearer authentication.
+- User-scoped ticket creation, listing, detail views, and partial updates.
+- Runbook upload for PDF, Markdown, and plain-text files.
+- Gemini-powered embeddings and semantic runbook search.
+- LangGraph ticket triage with classification, runbook retrieval, draft resolution, and human approval.
+- Live Server-Sent Events (SSE) progress updates in the dashboard.
+- Approval or rejection of a generated resolution, including editing before approval.
+- Optional n8n webhook delivery when a resolution is approved.
+- A dark-themed Next.js dashboard for tickets, runbooks, search, and live triage.
 
-## Tech Stack
-
-| Area | Technology |
-|---|---|
-| Backend | FastAPI, async SQLAlchemy, Pydantic |
-| Database | PostgreSQL 16, pgvector, HNSW cosine index |
-| Async Database Driver | asyncpg |
-| AI and Embeddings | Gemini API through the OpenAI-compatible SDK (`gemini-embedding-2`) |
-| Document Processing | `pypdf` for PDF extraction; Markdown and plain-text decoding |
-| Authentication | JWT bearer tokens and bcrypt password hashing |
-| Infrastructure | Docker Compose, PostgreSQL, Redis |
-
-## Architecture & Folder Structure
+## Application flow
 
 ```text
-Client
-  |
-  | HTTP / Bearer JWT
-  v
+Browser (Next.js dashboard)
+        |
+        | JSON, multipart uploads, JWT, SSE
+        v
 FastAPI
-  |-- /auth/*        Register and login; issue JWT
-  |-- /runbooks/*    JWT authentication, extraction, chunking, embeddings, search
-  `-- /tickets/*     JWT authentication and user-scoped ticket CRUD
-          |
-          | Async SQLAlchemy / asyncpg
-          v
-PostgreSQL 16 + pgvector
-  |-- users
-  |-- runbooks
-  |-- runbook_chunks
-  `-- tickets
-
-Runbook Upload/Search
-  |
-  `-- Gemini Embeddings API (gemini-embedding-2, 1536 dimensions)
+  |-- /auth       register and login
+  |-- /tickets    ticket CRUD, triage stream, approval
+  `-- /runbooks   upload, list, semantic search
+        |
+        +--> PostgreSQL 16 + pgvector
+        |      users, tickets, runbooks, chunks, LangGraph checkpoints
+        |
+        +--> Gemini OpenAI-compatible API
+        |      classification, draft resolution, embeddings
+        |
+        `--> n8n webhook (optional, approved tickets only)
 ```
+
+When triage starts, the workflow runs:
+
+```text
+classify -> retrieve -> draft_resolution -> human_review -> notify
+```
+
+The workflow pauses at `human_review`. The dashboard receives the draft over SSE, and an operator can edit, approve, or reject it. Approval changes the ticket to `resolved` and can invoke n8n; rejection changes it to `rejected` without sending the approval webhook.
+
+## Tech stack
+
+| Area | Technology |
+| --- | --- |
+| Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS 4 |
+| Backend | FastAPI, Python, Pydantic, async SQLAlchemy |
+| Database | PostgreSQL 16 with pgvector |
+| Workflow | LangGraph with PostgreSQL checkpointing |
+| AI | Gemini through the OpenAI-compatible API and LangChain |
+| Embeddings | `gemini-embedding-2`, 1536 dimensions |
+| Documents | `pypdf` for PDF extraction; UTF-8 Markdown/text parsing |
+| Authentication | JWT bearer tokens and bcrypt password hashing |
+| Local services | Docker Compose, PostgreSQL, Redis, and n8n |
+
+## Project structure
 
 ```text
 opspilot/
@@ -49,132 +65,149 @@ opspilot/
 |   |-- app/
 |   |   |-- api/
 |   |   |   |-- auth.py       # Registration, login, and JWT validation
-|   |   |   |-- runbooks.py   # Runbook upload, list, and search endpoints
-|   |   |   `-- tickets.py    # Ticket CRUD endpoints
+|   |   |   |-- runbooks.py   # Upload, list, and semantic search
+|   |   |   `-- tickets.py    # Ticket CRUD, SSE triage, and approval
 |   |   |-- core/
-|   |   |   |-- config.py     # Environment-based Pydantic settings
-|   |   |   |-- db.py         # Async SQLAlchemy engine and sessions
-|   |   |   `-- security.py   # bcrypt and JWT helpers
-|   |   |-- models/
-|   |   |   |-- runbooks.py   # Runbook and RunbookChunk ORM models
-|   |   |   `-- tickets.py    # Ticket ORM model
+|   |   |   |-- config.py     # Environment-backed settings
+|   |   |   |-- db.py         # Async SQLAlchemy sessions
+|   |   |   `-- security.py   # Password and JWT helpers
+|   |   |-- models/           # SQLAlchemy models
 |   |   |-- services/
-|   |   |   `-- rag.py        # Extraction, chunking, embeddings, and pgvector search
-|   |   `-- main.py           # FastAPI application and router registration
-|   |-- db/
-|   |   `-- init.sql          # PostgreSQL schema and vector index
+|   |   |   |-- agent.py      # LangGraph triage workflow
+|   |   |   `-- rag.py        # Extraction, chunking, embeddings, search
+|   |   `-- main.py           # FastAPI app and router registration
+|   |-- db/init.sql           # PostgreSQL and pgvector schema
 |   `-- requirements.txt
-|-- docker-compose.yml         # PostgreSQL + pgvector and Redis
+|-- frontend/
+|   |-- src/app/
+|   |   |-- login/            # Sign-in page
+|   |   |-- register/         # Account creation page
+|   |   `-- page.tsx          # Authenticated operations dashboard
+|   |-- src/lib/api.ts        # Typed API and SSE client
+|   `-- package.json
+|-- docker-compose.yml        # PostgreSQL, Redis, and n8n
 |-- .env.example
 `-- README.md
 ```
 
-## API Endpoints
+## Requirements
 
-| Route | Method | Authentication | Purpose |
-|---|---|---|---|
-| `/health` | `GET` | No | Verify API availability and PostgreSQL connectivity |
-| `/auth/register` | `POST` | No | Register a user with email and password |
-| `/auth/login` | `POST` | No | Return a JWT bearer token |
-| `/runbooks/upload` | `POST` | Bearer JWT | Upload a PDF, Markdown, or text runbook |
-| `/runbooks` | `GET` | Bearer JWT | List the authenticated user's runbooks |
-| `/runbooks/search` | `POST` | Bearer JWT | Search the user's runbook chunks by semantic similarity |
-| `/tickets` | `POST` | Bearer JWT | Create a ticket |
-| `/tickets` | `GET` | Bearer JWT | List the user's tickets, optionally filtered by `status` |
-| `/tickets/{ticket_id}` | `GET` | Bearer JWT | Get one owned ticket |
-| `/tickets/{ticket_id}` | `PATCH` | Bearer JWT | Update ticket status, severity, or draft resolution |
+- Python 3.11+ recommended.
+- Node.js 20+ and npm.
+- Docker Desktop with Docker Compose.
+- A Gemini API key for production-style AI triage and embeddings.
 
-## Local Setup
+## Local setup
 
-### 1. Clone the repository
+Run the following commands from the `opspilot` directory.
 
-```powershell
-git clone https://github.com/rd69432/opspilot.git
-cd opspilot
-```
-
-### 2. Configure environment variables
+### 1. Configure environment variables
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Set `GEMINI_API_KEY` in `.env`. For local development, keep the PostgreSQL, JWT, and database values consistent with `docker-compose.yml`.
+Set `GEMINI_API_KEY` in `.env`. Keep the PostgreSQL values consistent with `docker-compose.yml`.
 
-### 3. Start PostgreSQL and Redis
+`LLM_PROVIDER` controls triage behavior:
+
+| Value | Behavior |
+| --- | --- |
+| `gemini` | Use Gemini for classification and draft generation. |
+| `fixture` | Use deterministic local responses; useful for UI development without Gemini calls. |
+| `auto` | Try Gemini, then fall back to the local fixture for supported provider errors. |
+
+### 2. Start local services
 
 ```powershell
 docker compose up -d
 docker compose ps
 ```
 
-The PostgreSQL container is initialized from `backend/db/init.sql`, including the pgvector extension and HNSW cosine index.
+This starts PostgreSQL + pgvector on `localhost:5432`, Redis on `localhost:6379`, and n8n on `localhost:5678`.
 
-### 4. Create a virtual environment
+PostgreSQL is initialized from `backend/db/init.sql` on first database creation. The schema includes the `vector(1536)` column and HNSW cosine index used by runbook search.
+
+### 3. Install and start the backend
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-```
-
-### 5. Install dependencies
-
-```powershell
 python -m pip install --upgrade pip
 python -m pip install -r backend\requirements.txt
-```
 
-### 6. Start the API
-
-```powershell
 $env:PYTHONPATH="$PWD\backend"
 python -m uvicorn app.main:app --app-dir backend --reload
 ```
 
-The API will be available at `http://127.0.0.1:8000`.
+The API runs at `http://127.0.0.1:8000`. Interactive API documentation is available at `http://127.0.0.1:8000/docs`.
 
-### 7. Test through Swagger
+### 4. Install and start the frontend
 
-Open `http://127.0.0.1:8000/docs`.
+In a second terminal:
 
-1. Register a user with `POST /auth/register`.
-2. Log in with `POST /auth/login`.
-3. Copy the returned `access_token`.
-4. Use **Authorize** and enter `Bearer <access_token>`.
-5. Upload a runbook or create a ticket.
-6. Search runbooks with a request such as:
-
-```json
-{
-  "query": "How do I recover PostgreSQL?",
-  "top_k": 5
-}
+```powershell
+cd frontend
+npm install
+npm run dev
 ```
 
-## Key Engineering Decisions
+Open `http://localhost:3000`, register an account, and sign in. The frontend defaults to `http://127.0.0.1:8000`; set `NEXT_PUBLIC_API_URL` if the backend runs elsewhere.
 
-- Every runbook, chunk, ticket, and ownership lookup is scoped to `user_id`, preventing cross-user data access.
-- Runbook embeddings are stored as `VECTOR(1536)` in PostgreSQL, with an HNSW cosine index for approximate nearest-neighbor retrieval.
-- Async SQLAlchemy and `asyncpg` keep database I/O non-blocking within FastAPI's async event loop.
-- Pydantic settings load and validate database, JWT, and Gemini configuration from environment variables and `.env`.
+## API routes
 
-## Learning Resources
+All routes marked **JWT** require `Authorization: Bearer <access_token>`.
 
-- [Git Learning Guide](GIT_LEARNING_GUIDE.md)
+| Route | Method | Auth | Purpose |
+| --- | --- | --- | --- |
+| `/health` | `GET` | None | Check API and database connectivity. |
+| `/auth/register` | `POST` | None | Create an account. |
+| `/auth/login` | `POST` | None | Return a JWT access token. |
+| `/runbooks/upload` | `POST` | JWT | Upload and embed a PDF, Markdown, or text runbook. |
+| `/runbooks` | `GET` | JWT | List the current user's runbooks. |
+| `/runbooks/search` | `POST` | JWT | Search the current user's runbook chunks semantically. |
+| `/tickets` | `POST` | JWT | Create a ticket. |
+| `/tickets` | `GET` | JWT | List tickets, optionally filtered by `status`. |
+| `/tickets/{ticket_id}` | `GET` | JWT | Fetch one owned ticket. |
+| `/tickets/{ticket_id}` | `PATCH` | JWT | Update ticket status, severity, or draft resolution. |
+| `/tickets/{ticket_id}/triage` | `POST` | JWT | Start triage and stream node progress over SSE. |
+| `/tickets/{ticket_id}/approve` | `POST` | JWT | Approve or reject the paused triage workflow. |
 
-## Roadmap
+## RAG and security behavior
 
-- [x] Milestone 1: Authentication, tickets, runbook ingestion, and pgvector retrieval
-- [x] Milestone 2: LangGraph incident triage agent and n8n workflow automation
-- [x] Milestone 3: Next.js + Tailwind dashboard
-- [ ] Milestone 4: Production-oriented Docker and Redis scaling
+- Runbooks are extracted, normalized, and split into 500-character chunks with 100-character overlap.
+- Chunk embeddings are stored as `VECTOR(1536)` and searched with cosine distance through pgvector.
+- JWT identity is used as the owner for every ticket, runbook, and chunk query; clients cannot supply a different owner ID.
+- LangGraph thread IDs use `{user_id}:{ticket_id}` and checkpoints are stored in PostgreSQL, allowing a paused review to resume after a process restart.
+- Approved resolutions are sent to `N8N_WEBHOOK_URL` only when that variable is configured.
 
-## Milestone 3 Verification
+## Useful verification commands
 
-- `frontend/` provides an authenticated Next.js dashboard for ticket and runbook workspaces.
-- Dashboard/API integration uses bearer-authenticated `fetch` calls and a `ReadableStream` SSE client for ticket triage.
-- The Live Triage & HITL drawer displays node progress and supports edited approval or rejection.
-- Real triage verification used `gemini-3.5-flash-lite`. `LLM_PROVIDER=auto|fixture` provides optional local fallback behavior; `gemini` remains the default.
-- RAG verification retrieved Redis eviction runbook chunks and grounded the generated resolution in that runbook.
-- Ticket A verification: edit + approve persisted `resolved` and delivered n8n webhook HTTP 200.
-- Ticket B verification: reject persisted `rejected` and did not invoke the approval webhook.
+```powershell
+# Backend health check
+Invoke-RestMethod http://127.0.0.1:8000/health
+
+# Frontend lint and production build
+cd frontend
+npm run lint
+npm run build
+```
+
+For API exploration, use the Swagger UI at `http://127.0.0.1:8000/docs`: register, log in, authorize with the returned bearer token, upload a runbook, create a ticket, and start triage.
+
+## Current status
+
+- [x] Authentication and user-scoped data access
+- [x] Ticket CRUD and ticket detail workspace
+- [x] Runbook ingestion and pgvector semantic search
+- [x] LangGraph triage with PostgreSQL checkpointing
+- [x] Human-in-the-loop approval and rejection
+- [x] SSE triage progress in the Next.js dashboard
+- [x] Optional n8n webhook notification for approved resolutions
+- [x] Local fixture mode for frontend/workflow development
+- [ ] Production deployment, observability, and horizontal scaling
+
+## Additional documentation
+
+- [Architecture walkthrough](ARCHITECTURE_WALKTHROUGH.md)
+- [Git learning guide](GIT_LEARNING_GUIDE.md)
